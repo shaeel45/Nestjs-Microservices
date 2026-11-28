@@ -1,183 +1,120 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# NestJS E-Commerce Microservices Architecture
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+A modular, scalable e-commerce backend built with **NestJS**, **TypeScript**, **Prisma**, and **PostgreSQL (Supabase)** in a monorepo architecture. 
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+This project replaces the default NestJS starter boilerplate with a real-world, production-minded microservices system designed for domain isolation, independent scaling, and clean inter-service communication.
 
-## Description
+Live API Deployment: [nestjs-microservices-i780.onrender.com](https://nestjs-microservices-i780.onrender.com/)
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+---
 
-## Products API
+## Why I Chose Microservices Over a Monolith
 
-Start the products TCP service (`npm run start:products`) and API gateway
-(`npm run start:gateway`) with `PRODUCTS_DATABASE_URL` configured. Product routes
-are available at the gateway and require a bearer access token.
+Building an e-commerce platform involves domains with very different workloads, data models, and failure modes—for example, high-read product search and autocomplete vs. transactional order creation and inventory locking.
 
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/products` | List products |
-| `GET` | `/products/search` | Ranked product search (public) |
-| `GET` | `/products/suggestions` | Autocomplete suggestions for the header search bar (public) |
-| `GET` | `/products/:id` | Get a product |
-| `POST` | `/products` | Create a product |
-| `PATCH` or `PUT` | `/products/:id` | Update a product |
-| `DELETE` | `/products/:id` | Delete a product |
-| `POST` | `/products/:id/image` | Upload/replace the product image |
+I structured this project as a microservices monorepo to solve three core engineering challenges:
 
-### Product search
+1. **Strict Domain & Database Isolation:** Instead of sharing a single coupled database, each service owns its own Prisma configuration and database/schema boundary (`prisma/`, `deploy/`). A schema migration or heavy query in `products` will not lock or degrade `auth` or `orders`.
+2. **Independent Build & Runtime Targets:** Each microservice has its own dedicated Nest CLI build configuration (`nest-cli.<service>.json`), allowing services to be compiled, debugged, and deployed independently without bundling unrelated domain code.
+3. **Gateway-Centric Security & Routing:** The `api-gateway` acts as the single entry point for clients—handling JWT bearer authentication, multipart file uploads, and routing requests over TCP to internal microservices.
 
-`GET /products/search?q=oxford&limit=8&page=1&sortBy=relevance`
+---
 
-| Query | Default | Notes |
-| --- | --- | --- |
-| `q` | required | Trimmed and tokenized; matches name, description, category, colors, sizes, and details |
-| `limit` | `8` | 1–50 |
-| `page` | `1` | Clamped to the last page when it overshoots |
-| `sortBy` | `relevance` | `relevance`, `price-asc`, `price-desc`, `newest`, `rating` |
-| `category` | – | Restrict to one category |
-| `minPrice` / `maxPrice` | – | Price window |
-| `inStock` | – | `true` to hide sold-out items |
-| `suggestionLimit` | `5` | Size of each suggestion group |
+## Architecture & Service Breakdown
 
-The response carries the ranked page plus everything the storefront
-autocomplete needs:
+All applications live inside the [`apps/`](https://github.com/shaeel45/Nestjs-Microservices/tree/development/apps) directory and communicate via NestJS TCP transport behind the API Gateway:
 
-```json
-{
-  "query": "oxford",
-  "tokens": ["oxford"],
-  "took": 12,
-  "total": 3,
-  "page": 1,
-  "limit": 8,
-  "totalPages": 1,
-  "data": [{ "id": 1, "name": "Oxford Cotton Shirt", "relevance": 127 }],
-  "suggestions": {
-    "products": [{ "id": 1, "name": "Oxford Cotton Shirt", "price": 89, "image": "/uploads/products/x.jpg", "category": "shirts" }],
-    "categories": [{ "name": "shirts", "count": 3 }],
-    "keywords": ["Oxford"]
-  }
-}
+| Service | CLI Config | Responsibility |
+| :--- | :--- | :--- |
+| **API Gateway** | [`nest-cli.api-gateway.json`](https://github.com/shaeel45/Nestjs-Microservices/blob/development/nest-cli.api-gateway.json) | Public HTTP entry point, JWT authentication guard, request routing, and static asset serving (`/uploads/products`). |
+| **Auth** | [`nest-cli.auth.json`](https://github.com/shaeel45/Nestjs-Microservices/blob/development/nest-cli.auth.json) | User registration, login, credential validation, and token issuance. |
+| **Users** | [`nest-cli.users.json`](https://github.com/shaeel45/Nestjs-Microservices/blob/development/nest-cli.users.json) | User profile management and account data persistence. |
+| **Products** | [`nest-cli.products.json`](https://github.com/shaeel45/Nestjs-Microservices/blob/development/nest-cli.products.json) | Product catalog CRUD, image uploads, ranked full-text search, and storefront autocomplete suggestions. |
+| **Inventory** | [`nest-cli.inventory.json`](https://github.com/shaeel45/Nestjs-Microservices/blob/development/nest-cli.inventory.json) | Stock tracking, availability checks, and inventory CRUD operations. |
+| **Orders** | [`nest-cli.orders.json`](https://github.com/shaeel45/Nestjs-Microservices/blob/development/nest-cli.orders.json) | Order lifecycle management, checkout processing, and order history. |
+| **Promo Codes** | [`nest-cli.promocodes.json`](https://github.com/shaeel45/Nestjs-Microservices/blob/development/nest-cli.promocodes.json) | Discount rules, promo code validation, and redemption management. |
+
+### Why Separate `nest-cli.<service>.json` Configs?
+During development, managing TypeScript path aliases, Prisma generated client outputs (`src/generated/prisma`), and isolated `tsconfig` builds across multiple apps in a single NestJS workspace caused cross-service compilation conflicts. Creating dedicated `nest-cli.<service>.json` files ensures:
+- Each service compiles only its own entry point and dependencies.
+- Build artifacts remain clean and predictable for deployment pipelines (such as Render and Docker/Compose setups in [`deploy/`](https://github.com/shaeel45/Nestjs-Microservices/tree/development/deploy)).
+- Services can be started individually in development without booting the entire cluster.
+
+---
+
+## Development Journey & Engineering Milestones
+
+This repository reflects an iterative, ground-up build across 27+ commits—solving real distributed-system hurdles along the way:
+
+- **Monorepo & Transport Setup:** Bootstrapped NestJS microservices with TCP transport and configured Vitest (`vitest.config.ts`, `vitest.config.e2e.ts`) alongside Oxlint and Prettier.
+- **Auth & Gateway Handshake:** Resolved cross-service `tsconfig` path resolution issues between `api-gateway`, `auth`, and `users` to establish end-to-end registration and login flows.
+- **Catalog, Media & Search Engine:** Built the `products` service with multipart image upload handling (`uploads/products`) and implemented a tokenized, ranked search + lightweight autocomplete endpoint (`/products/search` and `/products/suggestions`).
+- **Core Commerce Domains:** Expanded the cluster with dedicated `inventory`, `orders`, and `promocodes` microservices.
+- **Database Per Service:** Refactored Prisma configurations and SQL queries so each microservice targets its own isolated database/schema rather than a shared monolithic schema.
+
+---
+
+## Products & Search API Reference
+
+Start the **Products TCP Service** and the **API Gateway** with `PRODUCTS_DATABASE_URL` configured. Protected routes require a `Bearer` access token.
+
+### Endpoints
+
+| Method | Path | Access | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/products` | Protected | List all products |
+| `GET` | `/products/search` | Public | Ranked, tokenized product search with filtering |
+| `GET` | `/products/suggestions` | Public | Lightweight autocomplete for storefront search bars |
+| `GET` | `/products/:id` | Protected | Retrieve a single product by ID |
+| `POST` | `/products` | Protected | Create a new product |
+| `PATCH` / `PUT` | `/products/:id` | Protected | Update an existing product |
+| `DELETE` | `/products/:id` | Protected | Delete a product |
+| `POST` | `/products/:id/image` | Protected | Upload/replace product image (`multipart/form-data`, max 5 MB: JPEG, PNG, GIF, WebP) |
+
+### Ranked Search & Autocomplete
+
+```http
+GET /products/search?q=oxford&limit=8&page=1&sortBy=relevance
 ```
 
-`GET /products/suggestions?q=oxf&suggestionLimit=5` returns the same
-`query`/`total`/`suggestions` shape without the `data` page, so the header
-dropdown stays light while the user types. Both routes are public and are
-declared before `/products/:id` so the segment is not parsed as an id.
+- **Query Parameters:** `q` (required), `limit` (1–50, default `8`), `page` (default `1`), `sortBy` (`relevance`, `price-asc`, `price-desc`, `newest`, `rating`), `category`, `minPrice`, `maxPrice`, `inStock` (`true`), `suggestionLimit` (default `5`).
+- **`/products/suggestions`** returns the same `query`, `total`, and `suggestions` payload (`products`, `categories`, `keywords`) without the paginated `data` array so header dropdowns stay fast while typing.
 
-Create and update requests use JSON fields from the products schema. For image
-uploads, send `multipart/form-data` with the file in the `image` field; JPEG,
-PNG, GIF, and WebP files up to 5 MB are accepted. The returned product's
-`imageURL` is a URL path served by the gateway, for example
-`/uploads/products/<generated-filename>`. Uploaded files are stored in the
-gateway's `uploads/products` directory.
+---
 
-## Project setup
+## Getting Started
 
+### 1. Install Dependencies
 ```bash
-$ yarn install
+npm install
 ```
 
-## Compile and run the project
-
+### 2. Configure Environment Variables
+Set up database connection URLs for each service (`AUTH_DATABASE_URL`, `USERS_DATABASE_URL`, `PRODUCTS_DATABASE_URL`, `INVENTORY_DATABASE_URL`, `ORDERS_DATABASE_URL`, `PROMOCODES_DATABASE_URL`) and JWT secrets in your `.env` file, then generate the Prisma clients:
 ```bash
-# development
-$ yarn run start
-
-# watch mode
-$ yarn run start:dev
-
-# production mode
-$ yarn run start:prod
+npx prisma generate
 ```
 
-## Run tests
-
+### 3. Run Microservices
+Start the API Gateway and individual microservices in separate terminals (or via deployment scripts in [`deploy/`](https://github.com/shaeel45/Nestjs-Microservices/tree/development/deploy)):
 ```bash
-# unit tests
-$ yarn run test
+# Start API Gateway
+npm run start:gateway
 
-# e2e tests
-$ yarn run test:e2e
-
-# test coverage
-$ yarn run test:cov
+# Start individual domain services
+npm run start:auth
+npm run start:users
+npm run start:products
+npm run start:inventory
+npm run start:orders
+npm run start:promocodes
 ```
 
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
+### 4. Run Tests
 ```bash
-$ yarn install -g @nestjs/mau
-$ mau deploy
+# Unit tests
+npm run test
+
+# End-to-end tests
+npm run test:e2e
 ```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-This project is already instrumented. Create a free account at [observe.nestjs.com](https://observe.nestjs.com), add an application, and paste the generated app key and secret into the `ObserveModule.forRoot()` call in `src/app.module.ts`.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
